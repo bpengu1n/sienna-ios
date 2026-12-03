@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 struct SettingsSheet: View {
     @ObservedObject var settings: ShellSettings
     let snapshot: DuoSnapshot
-    let onSaveAndReload: () -> Void
+    let onSaveAndReload: (Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var urlDraft: String = ""
@@ -94,8 +94,9 @@ struct SettingsSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        let previousURL = settings.validatedDashboardURL
                         settings.dashboardURLString = urlDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        onSaveAndReload()
+                        onSaveAndReload(previousURL != settings.validatedDashboardURL)
                         dismiss()
                     }
                 }
@@ -103,9 +104,7 @@ struct SettingsSheet: View {
         }
         .onAppear {
             urlDraft = settings.dashboardURLString
-            if settings.certificateSummary == nil {
-                settings.certificateSummary = ClientCertificateStore.shared.currentSummary()
-            }
+            settings.certificateSummary = ClientCertificateStore.shared.currentSummary()
         }
         .fileImporter(
             isPresented: $showingFileImporter,

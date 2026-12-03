@@ -10,65 +10,66 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Self.shellBackground
-                    .ignoresSafeArea()
+            GeometryReader { safeAreaProxy in
+                ZStack {
+                    Self.shellBackground
+                        .ignoresSafeArea()
 
-                Group {
-                    if #available(iOS 27.1, macOS 27.1, *) {
-                        DuoAwareContainer(
-                            hasDashboardURL: settings.validatedDashboardURL != nil,
-                            onReload: { webController.reload() },
-                            onOpenSettings: { showingSettings = true },
-                            onSnapshot: { snapshot in
-                                if latestSnapshot != snapshot {
-                                    latestSnapshot = snapshot
+                    Group {
+                        if #available(iOS 27.1, macOS 27.1, *) {
+                            DuoAwareContainer(
+                                safeAreaInsets: safeAreaProxy.safeAreaInsets,
+                                hasDashboardURL: settings.validatedDashboardURL != nil,
+                                onReload: { webController.reload() },
+                                onOpenSettings: { showingSettings = true },
+                                onSnapshot: { snapshot in
+                                    if latestSnapshot != snapshot {
+                                        latestSnapshot = snapshot
+                                    }
                                 }
+                            ) { snapshot, hasNativeSideBar in
+                                shellContent(snapshot: snapshot, hasNativeSideBar: hasNativeSideBar)
                             }
-                        ) { snapshot, hasNativeSideBar in
-                            shellContent(snapshot: snapshot, hasNativeSideBar: hasNativeSideBar)
+                        } else {
+                            GeometryReader { proxy in
+                                let snapshot = DuoSnapshot(
+                                    nativeShell: true,
+                                    platform: DuoSnapshot.currentPlatformName,
+                                    viewport: RectPayload(CGRect(origin: .zero, size: proxy.size)),
+                                    safeArea: InsetsPayload(safeAreaProxy.safeAreaInsets),
+                                    hinge: nil,
+                                    divisionRegions: [],
+                                    occlusionRegions: []
+                                )
+                                shellContent(snapshot: snapshot, hasNativeSideBar: false)
+                                    .onChange(of: snapshot) { _, newValue in
+                                        latestSnapshot = newValue
+                                    }
+                                    .onAppear {
+                                        latestSnapshot = snapshot
+                                    }
+                            }
+                            #if os(iOS)
+                            .toolbarVisibility(.hidden, for: .navigationBar)
+                            #endif
                         }
-                    } else {
-                        GeometryReader { proxy in
-                            let snapshot = DuoSnapshot(
-                                nativeShell: true,
-                                platform: DuoSnapshot.currentPlatformName,
-                                viewport: RectPayload(CGRect(origin: .zero, size: proxy.size)),
-                                safeArea: InsetsPayload(proxy.safeAreaInsets),
-                                hinge: nil,
-                                divisionRegions: [],
-                                occlusionRegions: []
-                            )
-                            shellContent(snapshot: snapshot, hasNativeSideBar: false)
-                                .onChange(of: snapshot) { _, newValue in
-                                    latestSnapshot = newValue
-                                }
-                                .onAppear {
-                                    latestSnapshot = snapshot
-                                }
-                        }
-                        #if os(iOS)
-                        .toolbarVisibility(.hidden, for: .navigationBar)
-                        #endif
                     }
+                    #if os(iOS)
+                    .ignoresSafeArea(.container, edges: .vertical)
+                    #endif
                 }
-                #if os(iOS)
-                .ignoresSafeArea(.container, edges: .vertical)
-                #endif
             }
         }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showingSettings) {
-            SettingsSheet(settings: settings, snapshot: latestSnapshot) {
-                if let url = settings.validatedDashboardURL {
-                    webController.load(url)
+            SettingsSheet(settings: settings, snapshot: latestSnapshot) { urlChanged in
+                if !urlChanged {
+                    webController.reload()
                 }
             }
         }
         .onAppear {
-            if settings.certificateSummary == nil {
-                settings.certificateSummary = ClientCertificateStore.shared.currentSummary()
-            }
+            settings.certificateSummary = ClientCertificateStore.shared.currentSummary()
         }
     }
 
@@ -231,6 +232,7 @@ struct ContentView: View {
 
 @available(iOS 27.1, macOS 27.1, *)
 private struct DuoAwareContainer<Content: View>: View {
+    let safeAreaInsets: EdgeInsets
     let hasDashboardURL: Bool
     let onReload: () -> Void
     let onOpenSettings: () -> Void
@@ -248,7 +250,7 @@ private struct DuoAwareContainer<Content: View>: View {
             let topOcclusionInset = Self.topOcclusionInset(in: outerProxy)
             #endif
             GeometryReader { proxy in
-                let snapshot = DuoSnapshot.capture(proxy: proxy, hinge: hinge)
+                let snapshot = DuoSnapshot.capture(proxy: proxy, safeAreaInsets: safeAreaInsets, hinge: hinge)
                 content(snapshot, hasNativeSideBar)
                     .onChange(of: snapshot) { _, newValue in
                         onSnapshot(newValue)

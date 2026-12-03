@@ -101,7 +101,7 @@ struct DuoSnapshot: Equatable, Codable, Sendable {
 
 @available(iOS 27.1, macOS 27.1, *)
 extension DuoSnapshot {
-    static func capture(proxy: GeometryProxy, hinge: DeviceHinge?) -> DuoSnapshot {
+    static func capture(proxy: GeometryProxy, safeAreaInsets: EdgeInsets, hinge: DeviceHinge?) -> DuoSnapshot {
         let divisions = proxy.reservedRegions(kind: .division, options: .includeInactive).map { region in
             ReservedRegionPayload(
                 id: String(describing: region.id),
@@ -140,7 +140,7 @@ extension DuoSnapshot {
             nativeShell: true,
             platform: currentPlatformName,
             viewport: RectPayload(CGRect(origin: .zero, size: proxy.size)),
-            safeArea: InsetsPayload(proxy.safeAreaInsets),
+            safeArea: InsetsPayload(safeAreaInsets),
             hinge: hingePayload,
             divisionRegions: divisions,
             occlusionRegions: occlusions

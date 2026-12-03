@@ -34,7 +34,7 @@ struct SiennaWebView: UIViewRepresentable {
     @ObservedObject var controller: WebViewController
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(controller: controller)
+        Coordinator(controller: controller, dashboardURL: url)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -55,13 +55,15 @@ struct SiennaWebView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         controller.webView = webView
+        context.coordinator.dashboardURL = url
+        if context.coordinator.lastSnapshot != snapshot {
+            context.coordinator.lastSnapshot = snapshot
+            updateGeometryScript(snapshot, in: webView.configuration.userContentController)
+            controller.pushSnapshot(snapshot)
+        }
         if context.coordinator.loadedURL != url {
             context.coordinator.loadedURL = url
             webView.load(URLRequest(url: url))
-        }
-        if context.coordinator.lastSnapshot != snapshot {
-            context.coordinator.lastSnapshot = snapshot
-            controller.pushSnapshot(snapshot)
         }
     }
 }
@@ -72,7 +74,7 @@ struct SiennaWebView: NSViewRepresentable {
     @ObservedObject var controller: WebViewController
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(controller: controller)
+        Coordinator(controller: controller, dashboardURL: url)
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -90,13 +92,15 @@ struct SiennaWebView: NSViewRepresentable {
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         controller.webView = webView
+        context.coordinator.dashboardURL = url
+        if context.coordinator.lastSnapshot != snapshot {
+            context.coordinator.lastSnapshot = snapshot
+            updateGeometryScript(snapshot, in: webView.configuration.userContentController)
+            controller.pushSnapshot(snapshot)
+        }
         if context.coordinator.loadedURL != url {
             context.coordinator.loadedURL = url
             webView.load(URLRequest(url: url))
-        }
-        if context.coordinator.lastSnapshot != snapshot {
-            context.coordinator.lastSnapshot = snapshot
-            controller.pushSnapshot(snapshot)
         }
     }
 }
@@ -106,24 +110,32 @@ struct SiennaWebView: NSViewRepresentable {
 private func makeWebViewConfiguration(initialSnapshot: DuoSnapshot) -> WKWebViewConfiguration {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .default()
+    updateGeometryScript(initialSnapshot, in: config.userContentController)
+    return config
+}
+
+@MainActor
+private func updateGeometryScript(_ snapshot: DuoSnapshot, in controller: WKUserContentController) {
+    controller.removeAllUserScripts()
     let script = WKUserScript(
-        source: initialSnapshot.bridgeJavaScript(),
+        source: snapshot.bridgeJavaScript(),
         injectionTime: .atDocumentStart,
         forMainFrameOnly: true
     )
-    config.userContentController.addUserScript(script)
-    return config
+    controller.addUserScript(script)
 }
 
 extension SiennaWebView {
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let controller: WebViewController
+        var dashboardURL: URL
         var loadedURL: URL?
         var lastSnapshot: DuoSnapshot?
 
-        init(controller: WebViewController) {
+        init(controller: WebViewController, dashboardURL: URL) {
             self.controller = controller
+            self.dashboardURL = dashboardURL
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -162,6 +174,14 @@ extension SiennaWebView {
             completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
         ) {
             if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate {
+                let space = challenge.protectionSpace
+                guard dashboardURL.scheme?.lowercased() == "https",
+                      space.host.lowercased() == dashboardURL.host?.lowercased(),
+                      space.port == (dashboardURL.port ?? 443),
+                      space.protocol?.lowercased() == "https" else {
+                    completionHandler(.rejectProtectionSpace, nil)
+                    return
+                }
                 controller.clientCertRequested = true
                 if let credential = ClientCertificateStore.shared.loadCredential() {
                     controller.clientCertMissing = false

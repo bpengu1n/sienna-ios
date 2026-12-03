@@ -29,6 +29,7 @@ final class ClientCertificateStore {
     static let shared = ClientCertificateStore()
 
     private let keychainLabel = "com.bpengu1n.sienna.client-identity"
+    private let credentialAccount = "com.bpengu1n.sienna.client-credential"
     private var cachedIdentity: SecIdentity?
     private var cachedCertChain: [SecCertificate] = []
 
@@ -61,7 +62,7 @@ final class ClientCertificateStore {
         let identity = identityRef as! SecIdentity
         let chain = (first[kSecImportItemCertChain as String] as? [SecCertificate]) ?? []
 
-        try storeInKeychain(identity: identity)
+        try storeCredential(data: data, passphrase: passphrase)
         cachedIdentity = identity
         cachedCertChain = chain
 
@@ -73,6 +74,13 @@ final class ClientCertificateStore {
             let certs: [Any]? = cachedCertChain.isEmpty ? nil : cachedCertChain
             return URLCredential(identity: identity, certificates: certs, persistence: .forSession)
         }
+        if let stored = loadStoredCredential(),
+           let imported = try? importedIdentity(data: stored.data, passphrase: stored.passphrase) {
+            cachedIdentity = imported.identity
+            cachedCertChain = imported.chain
+            let certs: [Any]? = imported.chain.isEmpty ? nil : imported.chain
+            return URLCredential(identity: imported.identity, certificates: certs, persistence: .forSession)
+        }
         guard let identity = loadIdentityFromKeychain() else {
             return nil
         }
@@ -81,7 +89,8 @@ final class ClientCertificateStore {
     }
 
     func currentSummary() -> String? {
-        if let identity = cachedIdentity ?? loadIdentityFromKeychain() {
+        _ = loadCredential()
+        if let identity = cachedIdentity {
             cachedIdentity = identity
             return summary(for: identity)
         }
@@ -96,23 +105,57 @@ final class ClientCertificateStore {
             kSecAttrLabel as String: keychainLabel
         ]
         SecItemDelete(deleteQuery as CFDictionary)
+        SecItemDelete(credentialQuery as CFDictionary)
     }
 
-    private func storeInKeychain(identity: SecIdentity) throws {
-        removeIdentity()
-        let addQuery: [String: Any] = [
-            kSecValueRef as String: identity,
-            kSecAttrLabel as String: keychainLabel,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    private struct StoredCredential: Codable {
+        let data: Data
+        let passphrase: String
+    }
+
+    private var credentialQuery: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: credentialAccount,
+            kSecAttrAccount as String: credentialAccount
         ]
-        let status = SecItemAdd(addQuery as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            // Identity already exists in Keychain; keep it usable.
-            return
+    }
+
+    private func storeCredential(data: Data, passphrase: String) throws {
+        let encoded = try JSONEncoder().encode(StoredCredential(data: data, passphrase: passphrase))
+        let attributes: [String: Any] = [kSecValueData as String: encoded]
+        var status = SecItemUpdate(credentialQuery as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var query = credentialQuery
+            query[kSecValueData as String] = encoded
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            status = SecItemAdd(query as CFDictionary, nil)
         }
         guard status == errSecSuccess else {
             throw ClientCertificateError.keychainStoreFailed(status)
         }
+    }
+
+    private func loadStoredCredential() -> StoredCredential? {
+        var query = credentialQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return try? JSONDecoder().decode(StoredCredential.self, from: data)
+    }
+
+    private func importedIdentity(data: Data, passphrase: String) throws -> (identity: SecIdentity, chain: [SecCertificate]) {
+        var rawItems: CFArray?
+        let options = [kSecImportExportPassphrase as String: passphrase]
+        let status = SecPKCS12Import(data as CFData, options as CFDictionary, &rawItems)
+        guard status == errSecSuccess else { throw ClientCertificateError.invalidPKCS12(status) }
+        guard let first = (rawItems as? [[String: Any]])?.first,
+              let identity = first[kSecImportItemIdentity as String] else {
+            throw ClientCertificateError.missingIdentity
+        }
+        return (identity as! SecIdentity, (first[kSecImportItemCertChain as String] as? [SecCertificate]) ?? [])
     }
 
     private func loadIdentityFromKeychain() -> SecIdentity? {
