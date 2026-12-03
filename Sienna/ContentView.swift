@@ -6,38 +6,45 @@ struct ContentView: View {
     @State private var showingSettings = false
     @State private var latestSnapshot: DuoSnapshot = .empty
 
+    private static let shellBackground = Color(red: 0x14 / 255.0, green: 0x11 / 255.0, blue: 0x0F / 255.0)
+
     var body: some View {
-        Group {
-            if #available(iOS 27.1, macOS 27.1, *) {
-                DuoAwareContainer(onSnapshot: { snapshot in
-                    if latestSnapshot != snapshot {
-                        latestSnapshot = snapshot
-                    }
-                }) { snapshot in
-                    shellContent(snapshot: snapshot)
-                }
-            } else {
-                GeometryReader { proxy in
-                    let snapshot = DuoSnapshot(
-                        nativeShell: true,
-                        platform: DuoSnapshot.currentPlatformName,
-                        viewport: RectPayload(CGRect(origin: .zero, size: proxy.size)),
-                        safeArea: InsetsPayload(proxy.safeAreaInsets),
-                        hinge: nil,
-                        divisionRegions: [],
-                        occlusionRegions: []
-                    )
-                    shellContent(snapshot: snapshot)
-                        .onChange(of: snapshot) { _, newValue in
-                            latestSnapshot = newValue
-                        }
-                        .onAppear {
+        ZStack {
+            Self.shellBackground
+                .ignoresSafeArea()
+
+            Group {
+                if #available(iOS 27.1, macOS 27.1, *) {
+                    DuoAwareContainer(onSnapshot: { snapshot in
+                        if latestSnapshot != snapshot {
                             latestSnapshot = snapshot
                         }
+                    }) { snapshot in
+                        shellContent(snapshot: snapshot)
+                    }
+                } else {
+                    GeometryReader { proxy in
+                        let snapshot = DuoSnapshot(
+                            nativeShell: true,
+                            platform: DuoSnapshot.currentPlatformName,
+                            viewport: RectPayload(CGRect(origin: .zero, size: proxy.size)),
+                            safeArea: InsetsPayload(proxy.safeAreaInsets),
+                            hinge: nil,
+                            divisionRegions: [],
+                            occlusionRegions: []
+                        )
+                        shellContent(snapshot: snapshot)
+                            .onChange(of: snapshot) { _, newValue in
+                                latestSnapshot = newValue
+                            }
+                            .onAppear {
+                                latestSnapshot = snapshot
+                            }
+                    }
                 }
             }
         }
-        .ignoresSafeArea()
+        .preferredColorScheme(.dark)
         .sheet(isPresented: $showingSettings) {
             SettingsSheet(settings: settings, snapshot: latestSnapshot) {
                 if let url = settings.validatedDashboardURL {
@@ -57,7 +64,6 @@ struct ContentView: View {
         ZStack(alignment: .bottomTrailing) {
             if let url = settings.validatedDashboardURL {
                 SiennaWebView(url: url, snapshot: snapshot, controller: webController)
-                    .ignoresSafeArea()
 
                 if webController.clientCertMissing || webController.lastError != nil {
                     errorOverlay
@@ -97,7 +103,7 @@ struct ContentView: View {
             .accessibilityLabel("Shell Settings")
         }
         .padding(.trailing, 16)
-        .padding(.bottom, 20)
+        .padding(.bottom, 12)
     }
 
     private var errorOverlay: some View {
@@ -168,18 +174,41 @@ private struct DuoAwareContainer<Content: View>: View {
     @State private var hinge: DeviceHinge?
 
     var body: some View {
-        GeometryReader { proxy in
-            let snapshot = DuoSnapshot.capture(proxy: proxy, hinge: hinge)
-            content(snapshot)
-                .onChange(of: snapshot) { _, newValue in
-                    onSnapshot(newValue)
-                }
-                .onAppear {
-                    onSnapshot(snapshot)
-                }
+        GeometryReader { outerProxy in
+            let topOcclusionInset = Self.topOcclusionInset(in: outerProxy)
+            GeometryReader { proxy in
+                let snapshot = DuoSnapshot.capture(proxy: proxy, hinge: hinge)
+                content(snapshot)
+                    .onChange(of: snapshot) { _, newValue in
+                        onSnapshot(newValue)
+                    }
+                    .onAppear {
+                        onSnapshot(snapshot)
+                    }
+            }
+            .padding(.top, topOcclusionInset)
         }
         .onHingeChange { _, newContext in
             hinge = newContext.hinge
         }
+    }
+
+    /// Extra top inset when an active system occlusion region (such as top-right
+    /// window/system controls or camera cutout) still intrudes into the safe-area
+    /// content bounds.
+    private static func topOcclusionInset(in proxy: GeometryProxy) -> CGFloat {
+        let bounds = CGRect(origin: .zero, size: proxy.size)
+        guard bounds.height > 0 else { return 0 }
+        let maxTopBand = bounds.height * 0.25
+        var inset: CGFloat = 0
+        for region in proxy.reservedRegions(kind: .occlusion) {
+            guard region.isActive else { continue }
+            let clipped = region.frame.intersection(bounds)
+            guard !clipped.isNull, !clipped.isEmpty else { continue }
+            if clipped.minY < 60, clipped.maxY <= maxTopBand {
+                inset = max(inset, clipped.maxY)
+            }
+        }
+        return inset.rounded(.up)
     }
 }
