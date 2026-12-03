@@ -1,10 +1,12 @@
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var settings = ShellSettings()
     @StateObject private var webController = WebViewController()
     @State private var showingSettings = false
     @State private var latestSnapshot: DuoSnapshot = .empty
+    @State private var wasBackgrounded = false
 
     private static let shellBackground = Color(red: 0x14 / 255.0, green: 0x11 / 255.0, blue: 0x0F / 255.0)
 
@@ -68,6 +70,28 @@ struct ContentView: View {
                 if !urlChanged {
                     webController.reload()
                 }
+            }
+        }
+        #if os(iOS)
+        .sheet(item: $webController.externalURL) { item in
+            SafariView(url: item.url)
+                .ignoresSafeArea()
+        }
+        #endif
+        .onChange(of: scenePhase) { _, newPhase in
+            switch newPhase {
+            case .background:
+                wasBackgrounded = true
+            case .active:
+                if wasBackgrounded {
+                    wasBackgrounded = false
+                    webController.handleForegroundReturn(
+                        dashboardURL: settings.validatedDashboardURL,
+                        snapshot: latestSnapshot
+                    )
+                }
+            default:
+                break
             }
         }
         .onAppear {
