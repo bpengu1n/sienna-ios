@@ -55,12 +55,10 @@ final class ClientCertificateStore {
 
         guard let items = rawItems as? [[String: Any]],
               let first = items.first,
-              let identityRef = first[kSecImportItemIdentity as String] else {
+              let identity = first[kSecImportItemIdentity as String] as? SecIdentity else {
             throw ClientCertificateError.missingIdentity
         }
 
-        // SecPKCS12Import guarantees kSecImportItemIdentity holds a SecIdentity.
-        let identity = identityRef as! SecIdentity
         let chain = (first[kSecImportItemCertChain as String] as? [SecCertificate]) ?? []
 
         // Validate first and replace the Keychain record before changing the in-memory identity.
@@ -158,10 +156,10 @@ final class ClientCertificateStore {
         let status = SecPKCS12Import(data as CFData, options as CFDictionary, &rawItems)
         guard status == errSecSuccess else { throw ClientCertificateError.invalidPKCS12(status) }
         guard let first = (rawItems as? [[String: Any]])?.first,
-              let identity = first[kSecImportItemIdentity as String] else {
+              let identity = first[kSecImportItemIdentity as String] as? SecIdentity else {
             throw ClientCertificateError.missingIdentity
         }
-        return (identity as! SecIdentity, (first[kSecImportItemCertChain as String] as? [SecCertificate]) ?? [])
+        return (identity, (first[kSecImportItemCertChain as String] as? [SecCertificate]) ?? [])
     }
 
     private func loadIdentityFromKeychain() -> SecIdentity? {
@@ -173,10 +171,10 @@ final class ClientCertificateStore {
         ]
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let ref = result else {
+        guard status == errSecSuccess, let identity = result as? SecIdentity else {
             return nil
         }
-        return (ref as! SecIdentity)
+        return identity
     }
 
     private func summary(for identity: SecIdentity) -> String {
