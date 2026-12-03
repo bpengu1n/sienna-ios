@@ -52,6 +52,9 @@ struct ContentView: View {
                         #endif
                     }
                 }
+                #if os(iOS)
+                .ignoresSafeArea(.container, edges: .vertical)
+                #endif
             }
         }
         .preferredColorScheme(.dark)
@@ -239,7 +242,11 @@ private struct DuoAwareContainer<Content: View>: View {
     var body: some View {
         let hasNativeSideBar = toolbarVerticalEdge != nil
         GeometryReader { outerProxy in
+            #if os(iOS)
+            let topOcclusionInset: CGFloat = 0
+            #else
             let topOcclusionInset = Self.topOcclusionInset(in: outerProxy)
+            #endif
             GeometryReader { proxy in
                 let snapshot = DuoSnapshot.capture(proxy: proxy, hinge: hinge)
                 content(snapshot, hasNativeSideBar)
