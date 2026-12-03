@@ -66,6 +66,14 @@ struct SettingsSheet: View {
                     }
                 }
 
+                Section {
+                    Toggle("Show Side Controls", isOn: $settings.controlsExpanded)
+                } header: {
+                    Text("Shell Controls")
+                } footer: {
+                    Text("When iOS provides a native vertical side bar, Reload and Settings appear there automatically. Otherwise, tap the slim tab on the right edge to show or hide them.")
+                }
+
                 Section("Duo Bridge Diagnostics") {
                     LabeledContent("Viewport", value: "\(Int(snapshot.viewport.width)) × \(Int(snapshot.viewport.height)) pt")
                     if let hinge = snapshot.hinge {

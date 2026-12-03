@@ -9,37 +9,47 @@ struct ContentView: View {
     private static let shellBackground = Color(red: 0x14 / 255.0, green: 0x11 / 255.0, blue: 0x0F / 255.0)
 
     var body: some View {
-        ZStack {
-            Self.shellBackground
-                .ignoresSafeArea()
+        NavigationStack {
+            ZStack {
+                Self.shellBackground
+                    .ignoresSafeArea()
 
-            Group {
-                if #available(iOS 27.1, macOS 27.1, *) {
-                    DuoAwareContainer(onSnapshot: { snapshot in
-                        if latestSnapshot != snapshot {
-                            latestSnapshot = snapshot
+                Group {
+                    if #available(iOS 27.1, macOS 27.1, *) {
+                        DuoAwareContainer(
+                            hasDashboardURL: settings.validatedDashboardURL != nil,
+                            onReload: { webController.reload() },
+                            onOpenSettings: { showingSettings = true },
+                            onSnapshot: { snapshot in
+                                if latestSnapshot != snapshot {
+                                    latestSnapshot = snapshot
+                                }
+                            }
+                        ) { snapshot, hasNativeSideBar in
+                            shellContent(snapshot: snapshot, hasNativeSideBar: hasNativeSideBar)
                         }
-                    }) { snapshot in
-                        shellContent(snapshot: snapshot)
-                    }
-                } else {
-                    GeometryReader { proxy in
-                        let snapshot = DuoSnapshot(
-                            nativeShell: true,
-                            platform: DuoSnapshot.currentPlatformName,
-                            viewport: RectPayload(CGRect(origin: .zero, size: proxy.size)),
-                            safeArea: InsetsPayload(proxy.safeAreaInsets),
-                            hinge: nil,
-                            divisionRegions: [],
-                            occlusionRegions: []
-                        )
-                        shellContent(snapshot: snapshot)
-                            .onChange(of: snapshot) { _, newValue in
-                                latestSnapshot = newValue
-                            }
-                            .onAppear {
-                                latestSnapshot = snapshot
-                            }
+                    } else {
+                        GeometryReader { proxy in
+                            let snapshot = DuoSnapshot(
+                                nativeShell: true,
+                                platform: DuoSnapshot.currentPlatformName,
+                                viewport: RectPayload(CGRect(origin: .zero, size: proxy.size)),
+                                safeArea: InsetsPayload(proxy.safeAreaInsets),
+                                hinge: nil,
+                                divisionRegions: [],
+                                occlusionRegions: []
+                            )
+                            shellContent(snapshot: snapshot, hasNativeSideBar: false)
+                                .onChange(of: snapshot) { _, newValue in
+                                    latestSnapshot = newValue
+                                }
+                                .onAppear {
+                                    latestSnapshot = snapshot
+                                }
+                        }
+                        #if os(iOS)
+                        .toolbarVisibility(.hidden, for: .navigationBar)
+                        #endif
                     }
                 }
             }
@@ -60,8 +70,8 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func shellContent(snapshot: DuoSnapshot) -> some View {
-        ZStack(alignment: .bottomTrailing) {
+    private func shellContent(snapshot: DuoSnapshot, hasNativeSideBar: Bool) -> some View {
+        ZStack(alignment: .trailing) {
             if let url = settings.validatedDashboardURL {
                 SiennaWebView(url: url, snapshot: snapshot, controller: webController)
 
@@ -72,13 +82,16 @@ struct ContentView: View {
                 onboardingView(snapshot: snapshot)
             }
 
-            floatingControls
+            if !hasNativeSideBar && settings.validatedDashboardURL != nil {
+                sideControls
+            }
         }
     }
 
-    private var floatingControls: some View {
-        HStack(spacing: 8) {
-            if settings.validatedDashboardURL != nil {
+    @ViewBuilder
+    private var sideControls: some View {
+        if settings.controlsExpanded {
+            VStack(spacing: 8) {
                 Button {
                     webController.reload()
                 } label: {
@@ -89,21 +102,67 @@ struct ContentView: View {
                 .buttonStyle(.bordered)
                 .clipShape(Circle())
                 .accessibilityLabel("Reload Dashboard")
-            }
 
-            Button {
-                showingSettings = true
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 36, height: 36)
+                Button {
+                    showingSettings = true
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.borderedProminent)
+                .clipShape(Circle())
+                .accessibilityLabel("Shell Settings")
+
+                Button {
+                    withAnimation(.snappy) {
+                        settings.controlsExpanded = false
+                    }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 36, height: 24)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide Shell Controls")
             }
-            .buttonStyle(.borderedProminent)
-            .clipShape(Circle())
-            .accessibilityLabel("Shell Settings")
+            .padding(.vertical, 8)
+            .padding(.horizontal, 6)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+            )
+            .padding(.trailing, 8)
+            .transition(.move(edge: .trailing).combined(with: .opacity))
+        } else {
+            let tabShape = UnevenRoundedRectangle(
+                topLeadingRadius: 10,
+                bottomLeadingRadius: 10,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: 0
+            )
+            Button {
+                withAnimation(.snappy) {
+                    settings.controlsExpanded = true
+                }
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, height: 48)
+                    .background(.ultraThinMaterial, in: tabShape)
+                    .overlay(
+                        tabShape
+                            .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show Shell Controls")
+            .transition(.move(edge: .trailing).combined(with: .opacity))
         }
-        .padding(.trailing, 16)
-        .padding(.bottom, 12)
     }
 
     private var errorOverlay: some View {
@@ -169,16 +228,21 @@ struct ContentView: View {
 
 @available(iOS 27.1, macOS 27.1, *)
 private struct DuoAwareContainer<Content: View>: View {
+    let hasDashboardURL: Bool
+    let onReload: () -> Void
+    let onOpenSettings: () -> Void
     let onSnapshot: (DuoSnapshot) -> Void
-    @ViewBuilder let content: (DuoSnapshot) -> Content
+    @ViewBuilder let content: (DuoSnapshot, Bool) -> Content
+    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
     @State private var hinge: DeviceHinge?
 
     var body: some View {
+        let hasNativeSideBar = toolbarVerticalEdge != nil
         GeometryReader { outerProxy in
             let topOcclusionInset = Self.topOcclusionInset(in: outerProxy)
             GeometryReader { proxy in
                 let snapshot = DuoSnapshot.capture(proxy: proxy, hinge: hinge)
-                content(snapshot)
+                content(snapshot, hasNativeSideBar)
                     .onChange(of: snapshot) { _, newValue in
                         onSnapshot(newValue)
                     }
@@ -191,6 +255,28 @@ private struct DuoAwareContainer<Content: View>: View {
         .onHingeChange { _, newContext in
             hinge = newContext.hinge
         }
+        #if os(iOS)
+        .toolbarVisibility(hasNativeSideBar ? .visible : .hidden, for: .navigationBar)
+        .toolbar {
+            if hasNativeSideBar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if hasDashboardURL {
+                        Button {
+                            onReload()
+                        } label: {
+                            Label("Reload Dashboard", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    Button {
+                        onOpenSettings()
+                    } label: {
+                        Label("Shell Settings", systemImage: "gearshape.fill")
+                    }
+                }
+                .axisBehavior(.verticalPreferred)
+            }
+        }
+        #endif
     }
 
     /// Extra top inset when an active system occlusion region (such as top-right

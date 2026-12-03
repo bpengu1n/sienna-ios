@@ -6,6 +6,7 @@ final class ShellSettings: ObservableObject {
     private enum Keys {
         static let dashboardURL = "sienna.dashboardURL"
         static let certificateSummary = "sienna.certificateSummary"
+        static let controlsExpanded = "sienna.controlsExpanded"
     }
 
     @Published var dashboardURLString: String {
@@ -20,9 +21,16 @@ final class ShellSettings: ObservableObject {
         }
     }
 
+    @Published var controlsExpanded: Bool {
+        didSet {
+            UserDefaults.standard.set(controlsExpanded, forKey: Keys.controlsExpanded)
+        }
+    }
+
     init() {
         self.dashboardURLString = UserDefaults.standard.string(forKey: Keys.dashboardURL) ?? ""
         self.certificateSummary = UserDefaults.standard.string(forKey: Keys.certificateSummary)
+        self.controlsExpanded = UserDefaults.standard.bool(forKey: Keys.controlsExpanded)
     }
 
     var validatedDashboardURL: URL? {
