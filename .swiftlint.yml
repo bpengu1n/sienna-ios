@@ -1,0 +1,31 @@
+# SwiftLint — sienna-ios
+# Tuned for the existing codebase style; run: swiftlint
+# Verified with SwiftLint 0.65.1 (static Linux build) on the Hermes VM, 2026-12-02.
+included:
+  - Sienna
+excluded:
+  - .build
+  - DerivedData
+
+opt_in_rules:
+  - force_unwrapping
+
+line_length:
+  warning: 140
+  error: 250
+  ignores_urls: true
+  ignores_comments: true
+
+identifier_name:
+  min_length:
+    warning: 3
+    error: 1
+  max_length:
+    warning: 40
+    error: 50
+  excluded:
+    - x
+    - y
+    - h
+    - vc
+    - id
