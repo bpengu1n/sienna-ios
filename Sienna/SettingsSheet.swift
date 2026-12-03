@@ -1,8 +1,14 @@
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 struct SettingsSheet: View {
     @ObservedObject var settings: ShellSettings
+    @ObservedObject var pushManager: PushNotificationManager
     let snapshot: DuoSnapshot
     let onSaveAndReload: (Bool) -> Void
 
@@ -14,6 +20,7 @@ struct SettingsSheet: View {
     @State private var passphrase = ""
     @State private var importError: String?
     @State private var importSuccess: String?
+    @State private var copiedToken = false
 
     var body: some View {
         NavigationStack {
@@ -72,6 +79,59 @@ struct SettingsSheet: View {
                     Text("Shell Controls")
                 } footer: {
                     Text("When iOS provides a native vertical side bar, Reload and Settings appear there automatically. Otherwise, tap the slim tab on the right edge to show or hide them.")
+                }
+
+                Section {
+                    LabeledContent("Permission", value: pushManager.authorizationLabel)
+
+                    if pushManager.authorizationStatus == .notDetermined {
+                        Button("Enable Push Notifications") {
+                            pushManager.requestAuthorizationAndRegister()
+                        }
+                    } else if pushManager.authorizationStatus == .denied {
+                        #if os(iOS)
+                        Button("Open iOS Notification Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                        #endif
+                    }
+
+                    if let truncated = pushManager.truncatedToken, let fullToken = pushManager.deviceTokenHex {
+                        LabeledContent("APNs Token", value: truncated)
+                            .font(.caption.monospaced())
+                        LabeledContent("Environment", value: PushNotificationManager.apnsEnvironment)
+                        LabeledContent("Server Sync", value: pushManager.registrationState.label)
+
+                        HStack {
+                            Button(copiedToken ? "Copied Token" : "Copy APNs Token") {
+                                #if os(iOS)
+                                UIPasteboard.general.string = fullToken
+                                #elseif os(macOS)
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(fullToken, forType: .string)
+                                #endif
+                                copiedToken = true
+                            }
+                            Spacer()
+                            if let dashboardURL = settings.validatedDashboardURL {
+                                Button("Sync Now") {
+                                    pushManager.syncTokenIfNeeded(dashboardURL: dashboardURL, force: true)
+                                }
+                            }
+                        }
+                    }
+
+                    if let pushError = pushManager.lastError {
+                        Text(pushError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("Push Notifications (APNs)")
+                } footer: {
+                    Text("Device tokens are registered only with your configured Sienna dashboard over mTLS.")
                 }
 
                 Section("Duo Bridge Diagnostics") {

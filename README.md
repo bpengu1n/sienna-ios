@@ -30,3 +30,9 @@ The shell injects `window.__siennaNative` at document start and dispatches `sien
 2. Select your signing team under **Signing & Capabilities**.
 3. Run on an iPhone Duo simulator (Device Hub) or your physical device.
 4. Tap the gear button to enter your Sienna dashboard URL and import your `.p12` client certificate.
+
+## Push Notifications (APNs)
+
+- `Sienna/Sienna.entitlements` enables `aps-environment` for iOS builds.
+- When notification permission is granted in Settings, the shell registers with APNs and POSTs the hex device token over mTLS to `<dashboard-origin>/api/push/register` with JSON `{ token, bundle_id, platform, environment, device_name }`.
+- Tapping a notification with a `url`, `path`, or `hash` key in `userInfo` navigates `WKWebView` to that same-origin destination and clears the app badge.

@@ -4,6 +4,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var settings = ShellSettings()
     @StateObject private var webController = WebViewController()
+    @ObservedObject private var pushManager = PushNotificationManager.shared
     @State private var showingSettings = false
     @State private var latestSnapshot: DuoSnapshot = .empty
     @State private var wasBackgrounded = false
@@ -66,10 +67,11 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showingSettings) {
             // A changed URL is loaded by the web view update; an unchanged one needs a reload.
-            SettingsSheet(settings: settings, snapshot: latestSnapshot) { urlChanged in
+            SettingsSheet(settings: settings, pushManager: pushManager, snapshot: latestSnapshot) { urlChanged in
                 if !urlChanged {
                     webController.reload()
                 }
+                pushManager.syncTokenIfNeeded(dashboardURL: settings.validatedDashboardURL, force: urlChanged)
             }
         }
         #if os(iOS)
@@ -83,19 +85,35 @@ struct ContentView: View {
             case .background:
                 wasBackgrounded = true
             case .active:
+                pushManager.clearBadge()
+                pushManager.refreshAuthorizationStatus()
                 if wasBackgrounded {
                     wasBackgrounded = false
                     webController.handleForegroundReturn(
                         dashboardURL: settings.validatedDashboardURL,
                         snapshot: latestSnapshot
                     )
+                    pushManager.syncTokenIfNeeded(dashboardURL: settings.validatedDashboardURL)
                 }
             default:
                 break
             }
         }
+        .onChange(of: pushManager.deviceTokenHex) { _, _ in
+            pushManager.syncTokenIfNeeded(dashboardURL: settings.validatedDashboardURL)
+        }
+        .onChange(of: pushManager.pendingDeepLink) { _, deepLink in
+            guard let deepLink, let dashboardURL = settings.validatedDashboardURL else { return }
+            if let targetURL = pushManager.resolveDeepLink(deepLink, against: dashboardURL) {
+                webController.load(targetURL)
+            }
+            pushManager.pendingDeepLink = nil
+        }
         .onAppear {
             settings.certificateSummary = ClientCertificateStore.shared.currentSummary()
+            pushManager.clearBadge()
+            pushManager.refreshAuthorizationStatus()
+            pushManager.syncTokenIfNeeded(dashboardURL: settings.validatedDashboardURL)
         }
     }
 
