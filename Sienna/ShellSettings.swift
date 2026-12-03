@@ -15,6 +15,7 @@ final class ShellSettings: ObservableObject {
         }
     }
 
+    // This is display metadata only; the credential itself remains in Keychain.
     @Published var certificateSummary: String? {
         didSet {
             UserDefaults.standard.set(certificateSummary, forKey: Keys.certificateSummary)

@@ -10,6 +10,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
+            // Capture the original insets before extending the dashboard into the safe area.
             GeometryReader { safeAreaProxy in
                 ZStack {
                     Self.shellBackground
@@ -62,6 +63,7 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showingSettings) {
+            // A changed URL is loaded by the web view update; an unchanged one needs a reload.
             SettingsSheet(settings: settings, snapshot: latestSnapshot) { urlChanged in
                 if !urlChanged {
                     webController.reload()
@@ -245,6 +247,7 @@ private struct DuoAwareContainer<Content: View>: View {
         let hasNativeSideBar = toolbarVerticalEdge != nil
         GeometryReader { outerProxy in
             #if os(iOS)
+            // On iOS the dashboard fills the screen and receives occlusions through the bridge.
             let topOcclusionInset: CGFloat = 0
             #else
             let topOcclusionInset = Self.topOcclusionInset(in: outerProxy)

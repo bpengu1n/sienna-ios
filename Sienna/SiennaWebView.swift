@@ -116,6 +116,8 @@ private func makeWebViewConfiguration(initialSnapshot: DuoSnapshot) -> WKWebView
 
 @MainActor
 private func updateGeometryScript(_ snapshot: DuoSnapshot, in controller: WKUserContentController) {
+    // Keep future navigations current; the live page is updated separately via evaluateJavaScript.
+    // This controller currently owns only the geometry script.
     controller.removeAllUserScripts()
     let script = WKUserScript(
         source: snapshot.bridgeJavaScript(),
@@ -145,6 +147,7 @@ extension SiennaWebView {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             controller.isLoading = false
+            // Deliver changes that arrived while the new document was loading.
             if let lastSnapshot {
                 controller.pushSnapshot(lastSnapshot)
             }
@@ -162,6 +165,7 @@ extension SiennaWebView {
 
         private func handleNavigationError(_ error: Error) {
             let nsError = error as NSError
+            // Replacing a navigation cancels the previous request and is not a connection error.
             if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
                 return
             }
@@ -174,6 +178,7 @@ extension SiennaWebView {
             completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
         ) {
             if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate {
+                // Redirects or embedded resources must not receive the dashboard identity.
                 let space = challenge.protectionSpace
                 guard dashboardURL.scheme?.lowercased() == "https",
                       space.host.lowercased() == dashboardURL.host?.lowercased(),

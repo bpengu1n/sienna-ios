@@ -114,6 +114,7 @@ struct SettingsSheet: View {
             switch result {
             case .success(let urls):
                 guard let fileURL = urls.first else { return }
+                // File importer URLs can require access to an external security-scoped resource.
                 let scoped = fileURL.startAccessingSecurityScopedResource()
                 defer {
                     if scoped { fileURL.stopAccessingSecurityScopedResource() }
@@ -145,6 +146,7 @@ struct SettingsSheet: View {
                 } catch {
                     importError = error.localizedDescription
                 }
+                // Do not retain the imported file or passphrase in view state after the attempt.
                 pendingPKCS12Data = nil
                 passphrase = ""
             }

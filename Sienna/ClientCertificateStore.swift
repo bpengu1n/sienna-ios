@@ -28,6 +28,7 @@ enum ClientCertificateError: LocalizedError {
 final class ClientCertificateStore {
     static let shared = ClientCertificateStore()
 
+    // Keep the original identity lookup for credentials saved by earlier versions.
     private let keychainLabel = "com.bpengu1n.sienna.client-identity"
     private let credentialAccount = "com.bpengu1n.sienna.client-credential"
     private var cachedIdentity: SecIdentity?
@@ -62,6 +63,7 @@ final class ClientCertificateStore {
         let identity = identityRef as! SecIdentity
         let chain = (first[kSecImportItemCertChain as String] as? [SecCertificate]) ?? []
 
+        // Validate first and replace the Keychain record before changing the in-memory identity.
         try storeCredential(data: data, passphrase: passphrase)
         cachedIdentity = identity
         cachedCertChain = chain
@@ -81,6 +83,7 @@ final class ClientCertificateStore {
             let certs: [Any]? = imported.chain.isEmpty ? nil : imported.chain
             return URLCredential(identity: imported.identity, certificates: certs, persistence: .forSession)
         }
+        // Older installations stored only an identity, without its certificate chain.
         guard let identity = loadIdentityFromKeychain() else {
             return nil
         }
@@ -108,6 +111,8 @@ final class ClientCertificateStore {
         SecItemDelete(credentialQuery as CFDictionary)
     }
 
+    // Keeping the PKCS#12 and its passphrase together lets us reconstruct the full chain.
+    // Both are stored in a single device-only Keychain item, not in UserDefaults.
     private struct StoredCredential: Codable {
         let data: Data
         let passphrase: String
@@ -124,6 +129,7 @@ final class ClientCertificateStore {
     private func storeCredential(data: Data, passphrase: String) throws {
         let encoded = try JSONEncoder().encode(StoredCredential(data: data, passphrase: passphrase))
         let attributes: [String: Any] = [kSecValueData as String: encoded]
+        // Updating in place preserves the previous credential if replacement fails.
         var status = SecItemUpdate(credentialQuery as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
             var query = credentialQuery

@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 
+// Geometry is rounded before comparison and serialization to avoid insignificant updates.
 struct RectPayload: Equatable, Codable, Sendable {
     let x: Double
     let y: Double
@@ -42,6 +43,7 @@ struct ReservedRegionPayload: Equatable, Codable, Sendable {
     let margins: InsetsPayload
 }
 
+// Geometry shared with the dashboard; coordinates are relative to the web view viewport.
 struct DuoSnapshot: Equatable, Codable, Sendable {
     let nativeShell: Bool
     let platform: String
@@ -102,6 +104,7 @@ struct DuoSnapshot: Equatable, Codable, Sendable {
 @available(iOS 27.1, macOS 27.1, *)
 extension DuoSnapshot {
     static func capture(proxy: GeometryProxy, safeAreaInsets: EdgeInsets, hinge: DeviceHinge?) -> DuoSnapshot {
+        // Include inactive regions so the dashboard can observe their state transitions.
         let divisions = proxy.reservedRegions(kind: .division, options: .includeInactive).map { region in
             ReservedRegionPayload(
                 id: String(describing: region.id),
